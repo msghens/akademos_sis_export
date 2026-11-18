@@ -352,7 +352,8 @@ for record in sections_raw_list:
             all_person_ids.add(pid)
             instructor_data.append({
                 'person_id': pid, 'course_code': course_code,
-                'term_code': term_code, 'term_desc': term_desc
+                'term_code': term_code, 'term_desc': term_desc,
+                'instructorRole': instr_dict.get('instructorRole', None) #shows if instructor is primary or not
             })
 
     # Students
@@ -469,7 +470,8 @@ for data in instructor_data:
         "course_number": data['course_code'],
         "term_code": data['term_code'],
         "term_desc": data['term_desc'],
-        "username": banner_username
+        "username": banner_username,
+        "is_primary": data.get('instructorRole', None)
     })
     personCounter += 1
 
@@ -512,7 +514,8 @@ for data in enrollment_data:
         "course_number": data['course_code'],
         "term_code": data['term_code'],
         "term_desc": data['term_desc'],
-        "username": banner_username
+        "username": banner_username,
+        is_primary: None
     })
     personCounter += 1
 
