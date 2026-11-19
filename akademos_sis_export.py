@@ -471,7 +471,7 @@ for data in instructor_data:
         "term_code": data['term_code'],
         "term_desc": data['term_desc'],
         "username": banner_username,
-        "is_primary": data.get('instructorRole', None)
+        "is_primary": 'yes' if data.get('instructorRole', None) == 'primary' else None
     })
     personCounter += 1
 
