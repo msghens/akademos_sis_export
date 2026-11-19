@@ -515,7 +515,7 @@ for data in enrollment_data:
         "term_code": data['term_code'],
         "term_desc": data['term_desc'],
         "username": banner_username,
-        is_primary: None
+        "is_primary": None
     })
     personCounter += 1
 
