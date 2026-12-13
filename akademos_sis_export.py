@@ -429,9 +429,9 @@ if person_times:
 user_list: List[Dict[str, Any]] = []
 personCounter = 0
 duplicate_counter = 0
-seen: set[tuple] = set()
+seen: dict[tuple, int] = {}
 
-# Instructors
+# Instructors. A later primary row upgrades the kept row; students never do.
 for data in instructor_data:
     person = persons_dict.get(data['person_id'], {})
     if not person:
@@ -446,12 +446,17 @@ for data in instructor_data:
         if first_name == ".":
             first_name = None
 
+    is_primary = data.get('instructorRole') == 'primary'
     key = (banner_id, "professor", data['course_code'], data['term_code'])
     if key in seen:
         duplicate_counter += 1
-        logger.debug(f"Skipped duplicate instructor {banner_id}")
+        if is_primary and user_list[seen[key]]["is_primary"] != "yes":
+            user_list[seen[key]]["is_primary"] = "yes"
+            logger.debug(f"Marked instructor {banner_id} as primary from a duplicate row")
+        else:
+            logger.debug(f"Skipped duplicate instructor {banner_id}")
         continue
-    seen.add(key)
+    seen[key] = len(user_list)
 
     user_list.append({
         "id": banner_id,
@@ -471,7 +476,7 @@ for data in instructor_data:
         "term_code": data['term_code'],
         "term_desc": data['term_desc'],
         "username": banner_username,
-        "is_primary": 'yes' if data.get('instructorRole', None) == 'primary' else None
+        "is_primary": "yes" if is_primary else None
     })
     personCounter += 1
 
@@ -495,7 +500,7 @@ for data in enrollment_data:
         duplicate_counter += 1
         logger.debug(f"Skipped duplicate student {banner_id}")
         continue
-    seen.add(key)
+    seen[key] = len(user_list)
 
     user_list.append({
         "id": banner_id,
