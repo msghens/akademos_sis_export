@@ -429,15 +429,31 @@ if person_times:
 user_list: List[Dict[str, Any]] = []
 personCounter = 0
 duplicate_counter = 0
+skipped_missing_person = 0
+skipped_missing_banner_id = 0
+missing_person_ids: set[str] = set()
+missing_banner_person_ids: set[str] = set()
 seen: dict[tuple, int] = {}
 
 # Instructors. A later primary row upgrades the kept row; students never do.
 for data in instructor_data:
     person = persons_dict.get(data['person_id'], {})
     if not person:
+        skipped_missing_person += 1
+        missing_person_ids.add(data['person_id'])
+        logger.error(
+            f"Skipping instructor {data['person_id']} in {data['course_code']} {data['term_code']}: "
+            "person record unavailable"
+        )
         continue
     banner_id = get_banner_id(person)
     if not banner_id:
+        skipped_missing_banner_id += 1
+        missing_banner_person_ids.add(data['person_id'])
+        logger.error(
+            f"Skipping instructor {data['person_id']} in {data['course_code']} {data['term_code']}: "
+            "missing Banner ID"
+        )
         continue
     banner_username = get_banner_username(person)
     first_name = person.get('names', [{}])[0].get('firstName', '')
@@ -484,9 +500,21 @@ for data in instructor_data:
 for data in enrollment_data:
     person = persons_dict.get(data['person_id'], {})
     if not person:
+        skipped_missing_person += 1
+        missing_person_ids.add(data['person_id'])
+        logger.error(
+            f"Skipping student {data['person_id']} in {data['course_code']} {data['term_code']}: "
+            "person record unavailable"
+        )
         continue
     banner_id = get_banner_id(person)
     if not banner_id:
+        skipped_missing_banner_id += 1
+        missing_banner_person_ids.add(data['person_id'])
+        logger.error(
+            f"Skipping student {data['person_id']} in {data['course_code']} {data['term_code']}: "
+            "missing Banner ID"
+        )
         continue
     banner_username = get_banner_username(person)
     first_name = person.get('names', [{}])[0].get('firstName', '')
@@ -528,22 +556,36 @@ logger.info(f"Total persons added after deduplication: {personCounter}")
 if duplicate_counter:
     logger.info(f"Skipped {duplicate_counter} duplicate entries")
 
-user_file_path = create_csv_from_dict_list(user_list, "user")
-logger.info(f"Created user CSV: {user_file_path.name}")
+roster_incomplete = skipped_missing_person or skipped_missing_banner_id
+if user_list:
+    user_file_path = create_csv_from_dict_list(user_list, "user")
+    logger.info(f"Created user CSV: {user_file_path.name}")
+elif roster_incomplete:
+    user_file_path = None
+    logger.error("No complete user rows to write")
+else:
+    user_file_path = create_csv_from_dict_list(user_list, "user")
+    logger.info(f"Created user CSV: {user_file_path.name}")
 
 # SFTP Upload
-logger.info("Starting SFTP uploads")
-try:
-    if terms_file_path:
-        send_file_via_sftp(terms_file_path, f"PROD/term/{terms_file_path.name}")
-    if course_file_path:
-        send_file_via_sftp(course_file_path, f"PROD/course/{course_file_path.name}")
-    if user_file_path:
-        logger.info("All files uploaded successfully")
-        send_file_via_sftp(user_file_path, f"PROD/user/{user_file_path.name}")
-    logger.info("SFTP uploads completed successfully")
-except Exception as e:
-    logger.error("SFTP upload failed", exc_info=True)
+if roster_incomplete:
+    logger.error(
+        "Refusing SFTP upload because the roster is incomplete: "
+        f"{skipped_missing_person} rows ({len(missing_person_ids)} persons) missing a person record, "
+        f"{skipped_missing_banner_id} rows ({len(missing_banner_person_ids)} persons) missing a Banner ID"
+    )
+else:
+    logger.info("Starting SFTP uploads")
+    try:
+        if terms_file_path:
+            send_file_via_sftp(terms_file_path, f"PROD/term/{terms_file_path.name}")
+        if course_file_path:
+            send_file_via_sftp(course_file_path, f"PROD/course/{course_file_path.name}")
+        if user_file_path:
+            send_file_via_sftp(user_file_path, f"PROD/user/{user_file_path.name}")
+        logger.info("SFTP uploads completed successfully")
+    except Exception as e:
+        logger.error("SFTP upload failed", exc_info=True)
 
 
 # ====================== CACHE STATS ======================
@@ -564,6 +606,12 @@ except Exception as e:
 # Final summary
 end_time = time.monotonic()
 elapsed = end_time - start_time
+if roster_incomplete:
+    logger.error(
+        "=== Akademos SIS Export failed: incomplete roster was not uploaded === "
+        f"({format_runtime(elapsed)})"
+    )
+    sys.exit(1)
 logger.info("=== Akademos SIS Export Completed Successfully ===", extra={
     "duration": format_runtime(elapsed),
     "terms": len(terms),
